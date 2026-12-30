@@ -11,16 +11,30 @@ const BLOCK_H = 24;
 const ORIGIN_X = canvas.width / 2;
 const ORIGIN_Y = 100;
 const MAX_HEIGHT = 3;
+const BOT_COUNT = 44;
 const GROUND_COLOR = '#8bc34a';
 const TYPE_COLORS = [
   { top: '#7ec850', left: '#5a9e36', right: '#478a2a' },
   { top: '#a0703c', left: '#7c5028', right: '#63401f' },
   { top: '#9aa0a6', left: '#747a80', right: '#5f656a' }
 ];
+const BOT_COLORS = ['#ef5350', '#ab47bc', '#5c6bc0', '#29b6f6', '#26a69a', '#9ccc65', '#ffca28', '#ff7043'];
 
 let world = [];
 let player = { x: 5, y: 5 };
+let bots = [];
 let pickables = [];
+
+function shuffled(cells) {
+  const result = [...cells];
+  let seed = 42;
+  for (let i = result.length - 1; i > 0; i--) {
+    seed = (seed * 16807) % 2147483647;
+    const j = seed % (i + 1);
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
 
 function createWorld() {
   world = Array.from({ length: DEPTH }, (_, y) =>
@@ -37,6 +51,14 @@ function createWorld() {
     }
   }
   player = { x: 5, y: 5 };
+  const candidates = world.flat().filter(cell =>
+    cell.height === 0 && (cell.x !== player.x || cell.y !== player.y)
+  );
+  bots = shuffled(candidates).slice(0, BOT_COUNT).map((cell, index) => ({
+    x: cell.x,
+    y: cell.y,
+    color: BOT_COLORS[index % BOT_COLORS.length]
+  }));
 }
 
 function project(x, y, z) {
@@ -80,6 +102,17 @@ function drawCell(cell) {
   pickables.push({ cell, points: top });
 }
 
+function drawBot(bot) {
+  const point = project(bot.x + 0.5, bot.y + 0.5, 0);
+  ctx.fillStyle = bot.color;
+  ctx.fillRect(point.x - 6, point.y - 24, 12, 12);
+  ctx.fillStyle = '#263238';
+  ctx.fillRect(point.x - 6, point.y - 12, 12, 12);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(point.x - 3, point.y - 21, 2, 2);
+  ctx.fillRect(point.x + 1, point.y - 21, 2, 2);
+}
+
 function drawPlayer() {
   const point = project(player.x + 0.5, player.y + 0.5, 0);
   ctx.fillStyle = '#ffcc80';
@@ -96,9 +129,10 @@ function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const cells = world.flat().sort((a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x);
   cells.forEach(drawCell);
+  bots.forEach(drawBot);
   drawPlayer();
   const blocks = world.flat().filter(cell => cell.height > 0).length;
-  status.textContent = `Position: ${player.x}, ${player.y} | Blocks: ${blocks}`;
+  status.textContent = `Position: ${player.x}, ${player.y} | Blocks: ${blocks} | Bots: ${bots.length}`;
 }
 
 function pointInPolygon(point, points) {
@@ -125,6 +159,26 @@ function pickCell(event) {
   return null;
 }
 
+function botAt(x, y, except = null) {
+  return bots.some(bot => bot !== except && bot.x === x && bot.y === y);
+}
+
+function moveBots() {
+  const directions = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  bots.forEach(bot => {
+    const [dx, dy] = directions[Math.floor(Math.random() * directions.length)];
+    const x = bot.x + dx;
+    const y = bot.y + dy;
+    if (x < 0 || x >= WIDTH || y < 0 || y >= DEPTH) return;
+    if (world[y][x].height !== 0) return;
+    if (x === player.x && y === player.y) return;
+    if (botAt(x, y, bot)) return;
+    bot.x = x;
+    bot.y = y;
+  });
+  render();
+}
+
 canvas.addEventListener('click', event => {
   const cell = pickCell(event);
   if (!cell || cell.height === 0) return;
@@ -135,7 +189,9 @@ canvas.addEventListener('click', event => {
 canvas.addEventListener('contextmenu', event => {
   event.preventDefault();
   const cell = pickCell(event);
-  if (!cell || cell.height >= MAX_HEIGHT || (cell.x === player.x && cell.y === player.y)) return;
+  if (!cell || cell.height >= MAX_HEIGHT) return;
+  if (cell.x === player.x && cell.y === player.y) return;
+  if (botAt(cell.x, cell.y)) return;
   cell.height++;
   render();
 });
@@ -163,7 +219,7 @@ window.addEventListener('keydown', event => {
   event.preventDefault();
   const x = player.x + move[0];
   const y = player.y + move[1];
-  if (x >= 0 && x < WIDTH && y >= 0 && y < DEPTH && world[y][x].height === 0) {
+  if (x >= 0 && x < WIDTH && y >= 0 && y < DEPTH && world[y][x].height === 0 && !botAt(x, y)) {
     player.x = x;
     player.y = y;
     render();
@@ -177,3 +233,4 @@ resetButton.addEventListener('click', () => {
 
 createWorld();
 render();
+setInterval(moveBots, 500);
