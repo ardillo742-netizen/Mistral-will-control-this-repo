@@ -5,7 +5,8 @@ const state = {
   fallback: { key: '', baseUrl: '', model: '', enabled: false, reusePrimary: false },
   pinFallback: false,
   activeSlot: 'primary',
-  calls: { primary: 0, fallback: 0 }
+  calls: { primary: 0, fallback: 0 },
+  sliceCount: 0
 };
 
 const elements = {
@@ -153,7 +154,7 @@ function updateBadge() {
   else if (state.activeSlot === 'fallback' && fallbackIsReady) label = 'Fallback';
   else if (primaryReady) label = 'Primary';
   else if (fallbackIsReady) label = 'Fallback';
-  elements.badge.textContent = `${label} · P${state.calls.primary} F${state.calls.fallback}`;
+  elements.badge.textContent = `${label} · P${state.calls.primary} F${state.calls.fallback} S${state.sliceCount}`;
 }
 
 function clearKey(slot) {
@@ -272,32 +273,64 @@ function shouldFailover(error) {
   return error.name === 'AbortError' || error.name === 'TypeError' || error.status === 429 || error.status >= 500;
 }
 
-async function runChatTurn(messages, onToken) {
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function timestampedStrip(slice) {
+  const lines = [];
+  for (let second = 0; second <= slice.duration; second++) {
+    lines.push(`00:${String(second).padStart(2, '0')}.000`);
+  }
+  return `Video slice timestamps:\n${lines.join('\n')}`;
+}
+
+function isVideoPayloadError(error) {
+  return error.status === 400 || error.status === 413 || error.status === 415 || /video|payload|tool result/i.test(error.message);
+}
+
+async function runChatTurn(messages, onToken, stripMessages) {
   state.calls = { primary: 0, fallback: 0 };
   updateBadge();
   const fallback = fallbackConfig();
   const pinned = state.pinFallback && fallbackReady();
   const slots = pinned ? ['fallback'] : ['primary', 'fallback'];
   let lastError = null;
+  let useStrip = false;
   for (const slot of slots) {
     const config = slot === 'primary' ? state.primary : fallback;
     if (!hasEndpoint(config)) {
       if (slot === 'fallback' && !pinned) continue;
       throw new Error(slot === 'primary' ? 'Primary endpoint is not configured.' : 'Fallback endpoint is not configured.');
     }
-    try {
-      const answered = await requestCompletion(config, slot, messages, onToken);
-      state.activeSlot = answered;
-      updateBadge();
-      return answered;
-    } catch (error) {
-      lastError = error;
-      if (slot === 'primary' && fallbackReady() && shouldFailover(error)) {
-        state.activeSlot = 'fallback';
+    let activeMessages = useStrip ? stripMessages : messages;
+    let stripTried = useStrip;
+    while (true) {
+      try {
+        const answered = await requestCompletion(config, slot, activeMessages, onToken);
+        state.activeSlot = answered;
         updateBadge();
-        continue;
+        return answered;
+      } catch (error) {
+        lastError = error;
+        if (!stripTried && currentSlice && isVideoPayloadError(error)) {
+          stripTried = true;
+          useStrip = true;
+          activeMessages = stripMessages;
+          continue;
+        }
+        if (slot === 'primary' && fallbackReady() && (shouldFailover(error) || isVideoPayloadError(error))) {
+          state.activeSlot = 'fallback';
+          updateBadge();
+          break;
+        }
+        throw error;
       }
-      throw error;
     }
   }
   throw lastError || new Error('No endpoint answered.');
@@ -395,10 +428,24 @@ elements.chatForm.addEventListener('submit', async event => {
   }
   elements.chatInput.value = '';
   state.lines.push({ speaker: 'You', text });
-  const messages = state.lines.slice(-18).map(line => ({
+  const baseMessages = state.lines.slice(-18).map(line => ({
     role: line.speaker === 'AI' ? 'assistant' : 'user',
     content: line.text
   }));
+  let messages = baseMessages;
+  let stripMessages = baseMessages;
+  if (currentSlice) {
+    stripMessages = [...baseMessages, { role: 'user', content: timestampedStrip(currentSlice) }];
+    try {
+      const dataUrl = await blobToDataUrl(currentSlice.blob);
+      messages = [...baseMessages, {
+        role: 'tool',
+        content: [{ type: 'video', mimeType: currentSlice.mimeType, data: dataUrl }]
+      }];
+    } catch {
+      messages = stripMessages;
+    }
+  }
   const aiLine = { speaker: 'AI', text: '' };
   state.lines.push(aiLine);
   renderLog();
@@ -408,7 +455,7 @@ elements.chatForm.addEventListener('submit', async event => {
       renderLog();
       tts.queueToken(token);
       maybeCorrection(aiLine.text);
-    });
+    }, stripMessages);
     tts.flush();
     if (!aiLine.text) {
       state.lines = state.lines.filter(line => line !== aiLine);
@@ -445,7 +492,9 @@ elements.clearLog.addEventListener('click', () => {
   tts.cancel();
   releaseSlice();
   state.lines = [];
+  state.sliceCount = 0;
   renderLog();
+  updateBadge();
   elements.connectionStatus.textContent = 'Log cleared. Numbering reset.';
 });
 
@@ -464,6 +513,8 @@ elements.cameraSlice.addEventListener('click', async () => {
     const slice = await camera.captureSlice(3);
     releaseSlice();
     currentSlice = { ...slice, url: URL.createObjectURL(slice.blob) };
+    state.sliceCount = camera.sliceCount;
+    updateBadge();
     elements.connectionStatus.textContent = `Video slice ready: ${slice.duration}s, ${slice.size} bytes.`;
   } catch (error) {
     elements.connectionStatus.textContent = error.message;
