@@ -1,0 +1,363 @@
+const STORAGE_KEY = 'local-byok-chat-v1';
+const state = {
+  lines: [],
+  primary: { key: '', baseUrl: '', model: '' },
+  fallback: { key: '', baseUrl: '', model: '', enabled: false, reusePrimary: false },
+  pinFallback: false,
+  activeSlot: 'primary',
+  calls: { primary: 0, fallback: 0 }
+};
+
+const elements = {
+  badge: document.getElementById('endpoint-badge'),
+  connectionStatus: document.getElementById('connection-status'),
+  primaryKey: document.getElementById('primary-key'),
+  primaryBaseUrl: document.getElementById('primary-base-url'),
+  primaryModel: document.getElementById('primary-model'),
+  testPrimary: document.getElementById('test-primary'),
+  clearPrimary: document.getElementById('clear-primary'),
+  fallbackEnabled: document.getElementById('fallback-enabled'),
+  fallbackReuse: document.getElementById('fallback-reuse'),
+  fallbackKey: document.getElementById('fallback-key'),
+  fallbackBaseUrl: document.getElementById('fallback-base-url'),
+  fallbackModel: document.getElementById('fallback-model'),
+  testFallback: document.getElementById('test-fallback'),
+  clearFallback: document.getElementById('clear-fallback'),
+  pinFallback: document.getElementById('pin-fallback'),
+  log: document.getElementById('log'),
+  chatForm: document.getElementById('chat-form'),
+  chatInput: document.getElementById('chat-input'),
+  exportLog: document.getElementById('export-log'),
+  clearLog: document.getElementById('clear-log')
+};
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved) {
+      state.primary = { ...state.primary, ...saved.primary };
+      state.fallback = { ...state.fallback, ...saved.fallback };
+      state.pinFallback = Boolean(saved.pinFallback);
+    }
+  } catch {}
+  elements.primaryKey.value = state.primary.key;
+  elements.primaryBaseUrl.value = state.primary.baseUrl;
+  elements.primaryModel.value = state.primary.model;
+  elements.fallbackEnabled.checked = state.fallback.enabled;
+  elements.fallbackReuse.checked = state.fallback.reusePrimary;
+  elements.fallbackKey.value = state.fallback.key;
+  elements.fallbackBaseUrl.value = state.fallback.baseUrl;
+  elements.fallbackModel.value = state.fallback.model;
+  elements.pinFallback.checked = state.pinFallback;
+  updateFallbackKeyState();
+  updateBadge();
+}
+
+function saveSettings() {
+  state.primary.key = elements.primaryKey.value.trim();
+  state.primary.baseUrl = elements.primaryBaseUrl.value.trim();
+  state.primary.model = elements.primaryModel.value.trim();
+  state.fallback.enabled = elements.fallbackEnabled.checked;
+  state.fallback.reusePrimary = elements.fallbackReuse.checked;
+  state.fallback.key = elements.fallbackKey.value.trim();
+  state.fallback.baseUrl = elements.fallbackBaseUrl.value.trim();
+  state.fallback.model = elements.fallbackModel.value.trim();
+  state.pinFallback = elements.pinFallback.checked;
+  if (!state.fallback.enabled) state.pinFallback = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      primary: state.primary,
+      fallback: state.fallback,
+      pinFallback: state.pinFallback
+    }));
+  } catch {}
+  updateFallbackKeyState();
+  updateBadge();
+}
+
+function updateFallbackKeyState() {
+  const reuse = elements.fallbackReuse.checked;
+  elements.fallbackKey.disabled = reuse;
+  if (reuse) elements.fallbackKey.value = state.primary.key;
+  elements.pinFallback.disabled = !elements.fallbackEnabled.checked;
+  if (elements.pinFallback.disabled) elements.pinFallback.checked = false;
+  state.pinFallback = elements.pinFallback.checked;
+}
+
+function fallbackConfig() {
+  return {
+    key: state.fallback.reusePrimary ? state.primary.key : state.fallback.key,
+    baseUrl: state.fallback.baseUrl,
+    model: state.fallback.model
+  };
+}
+
+function hasEndpoint(config) {
+  return Boolean(config.key && config.baseUrl && config.model);
+}
+
+function fallbackReady() {
+  return state.fallback.enabled && hasEndpoint(fallbackConfig());
+}
+
+function updateBadge() {
+  const primaryReady = hasEndpoint(state.primary);
+  const fallbackIsReady = fallbackReady();
+  let label = 'Not configured';
+  if (state.pinFallback && fallbackIsReady) label = 'Fallback (pinned)';
+  else if (state.activeSlot === 'fallback' && fallbackIsReady) label = 'Fallback';
+  else if (primaryReady) label = 'Primary';
+  else if (fallbackIsReady) label = 'Fallback';
+  elements.badge.textContent = `${label} · P${state.calls.primary} F${state.calls.fallback}`;
+}
+
+function clearKey(slot) {
+  if (slot === 'primary') {
+    state.primary.key = '';
+    elements.primaryKey.value = '';
+  } else {
+    if (elements.fallbackReuse.checked) {
+      elements.fallbackReuse.checked = false;
+      state.fallback.reusePrimary = false;
+    }
+    state.fallback.key = '';
+    elements.fallbackKey.value = '';
+  }
+  saveSettings();
+  elements.connectionStatus.textContent = `${slot} key cleared.`;
+}
+
+function extractContent(data) {
+  if (!data) return '';
+  if (typeof data === 'string') return data;
+  const choice = data.choices?.[0];
+  const content = choice?.delta?.content ?? choice?.message?.content ?? data.content ?? data.text ?? '';
+  if (Array.isArray(content)) {
+    return content.map(part => typeof part === 'string' ? part : part.text || '').join('');
+  }
+  return typeof content === 'string' ? content : '';
+}
+
+async function readEventStream(body, onToken) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const handleLine = line => {
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    try {
+      const text = extractContent(JSON.parse(data));
+      if (text) onToken(text);
+    } catch {}
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    lines.forEach(handleLine);
+  }
+  buffer += decoder.decode();
+  buffer.split(/\r?\n/).forEach(handleLine);
+}
+
+async function readTextStream(body, onToken) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const text = decoder.decode(value, { stream: true });
+    if (text) onToken(text);
+  }
+  const text = decoder.decode();
+  if (text) onToken(text);
+}
+
+async function requestCompletion(config, slot, messages, onToken, options = {}) {
+  const { stream = true, maxTokens = null } = options;
+  state.calls[slot] += 1;
+  updateBadge();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.key}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        stream,
+        ...(maxTokens ? { max_tokens: maxTokens } : {})
+      }),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      const error = new Error(`HTTP ${response.status}${detail ? ` ${detail.slice(0, 160)}` : ''}`);
+      error.status = response.status;
+      throw error;
+    }
+    const contentType = response.headers.get('content-type') || '';
+    if (stream && response.body && contentType.includes('text/event-stream')) {
+      await readEventStream(response.body, onToken);
+    } else if (stream && response.body && contentType.includes('text/plain')) {
+      await readTextStream(response.body, onToken);
+    } else {
+      const raw = await response.text();
+      let data = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {}
+      const text = data ? extractContent(data) : raw;
+      if (text) onToken(text);
+    }
+    return slot;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function shouldFailover(error) {
+  return error.name === 'AbortError' || error.name === 'TypeError' || error.status === 429 || error.status >= 500;
+}
+
+async function runChatTurn(messages, onToken) {
+  state.calls = { primary: 0, fallback: 0 };
+  updateBadge();
+  const fallback = fallbackConfig();
+  const pinned = state.pinFallback && fallbackReady();
+  const slots = pinned ? ['fallback'] : ['primary', 'fallback'];
+  let lastError = null;
+  for (const slot of slots) {
+    const config = slot === 'primary' ? state.primary : fallback;
+    if (!hasEndpoint(config)) {
+      if (slot === 'fallback' && !pinned) continue;
+      throw new Error(slot === 'primary' ? 'Primary endpoint is not configured.' : 'Fallback endpoint is not configured.');
+    }
+    try {
+      const answered = await requestCompletion(config, slot, messages, onToken);
+      state.activeSlot = answered;
+      updateBadge();
+      return answered;
+    } catch (error) {
+      lastError = error;
+      if (slot === 'primary' && fallbackReady() && shouldFailover(error)) {
+        state.activeSlot = 'fallback';
+        updateBadge();
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError || new Error('No endpoint answered.');
+}
+
+function renderLog() {
+  elements.log.textContent = state.lines.map((line, index) => `${index + 1}. ${line.speaker}: ${line.text}`).join('\n');
+  elements.log.scrollTop = elements.log.scrollHeight;
+}
+
+async function testConnection(slot) {
+  saveSettings();
+  const config = slot === 'primary' ? state.primary : fallbackConfig();
+  if (!hasEndpoint(config)) {
+    elements.connectionStatus.textContent = `${slot} needs an API key, base URL, and model.`;
+    return;
+  }
+  elements.connectionStatus.textContent = `Testing ${slot}...`;
+  try {
+    const answered = await requestCompletion(config, slot, [{ role: 'user', content: 'Test' }], () => {}, { stream: false, maxTokens: 1 });
+    state.activeSlot = answered;
+    elements.connectionStatus.textContent = `${slot} answered.`;
+  } catch (error) {
+    elements.connectionStatus.textContent = `${slot} test failed: ${error.message}`;
+  } finally {
+    updateBadge();
+  }
+}
+
+elements.chatForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = elements.chatInput.value.trim();
+  if (!text) return;
+  if (!hasEndpoint(state.primary) && !(state.pinFallback && fallbackReady())) {
+    elements.connectionStatus.textContent = 'Add a primary key, base URL, and model before starting.';
+    return;
+  }
+  elements.chatInput.value = '';
+  state.lines.push({ speaker: 'You', text });
+  const messages = state.lines.slice(-18).map(line => ({
+    role: line.speaker === 'You' ? 'user' : 'assistant',
+    content: line.text
+  }));
+  const aiLine = { speaker: 'AI', text: '' };
+  state.lines.push(aiLine);
+  renderLog();
+  try {
+    const slot = await runChatTurn(messages, token => {
+      aiLine.text += token;
+      renderLog();
+    });
+    if (!aiLine.text) {
+      state.lines = state.lines.filter(line => line !== aiLine);
+      elements.connectionStatus.textContent = 'Endpoint returned an empty response.';
+    } else {
+      elements.connectionStatus.textContent = `${slot} answered.`;
+    }
+  } catch (error) {
+    if (!aiLine.text) state.lines = state.lines.filter(line => line !== aiLine);
+    elements.connectionStatus.textContent = error.message;
+  } finally {
+    renderLog();
+    updateBadge();
+  }
+});
+
+elements.exportLog.addEventListener('click', () => {
+  const text = state.lines.map((line, index) => `${index + 1}. ${line.speaker}: ${line.text}`).join('\n');
+  if (!text) {
+    elements.connectionStatus.textContent = 'Log is empty.';
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'chat-log.txt';
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+elements.clearLog.addEventListener('click', () => {
+  state.lines = [];
+  renderLog();
+  elements.connectionStatus.textContent = 'Log cleared. Numbering reset.';
+});
+
+elements.testPrimary.addEventListener('click', () => testConnection('primary'));
+elements.testFallback.addEventListener('click', () => testConnection('fallback'));
+elements.clearPrimary.addEventListener('click', () => clearKey('primary'));
+elements.clearFallback.addEventListener('click', () => clearKey('fallback'));
+
+[
+  elements.primaryKey,
+  elements.primaryBaseUrl,
+  elements.primaryModel,
+  elements.fallbackKey,
+  elements.fallbackBaseUrl,
+  elements.fallbackModel
+].forEach(element => element.addEventListener('input', saveSettings));
+
+[
+  elements.fallbackEnabled,
+  elements.fallbackReuse,
+  elements.pinFallback
+].forEach(element => element.addEventListener('change', saveSettings));
+
+loadSettings();
+renderLog();
