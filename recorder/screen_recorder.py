@@ -1,7 +1,11 @@
 from datetime import datetime
 from pathlib import Path
-import tkinter as tk
-from tkinter import messagebox
+
+try:
+    import tkinter as tk
+    from tkinter import messagebox
+except ImportError as exc:
+    raise SystemExit("Tkinter is required. On Debian/Ubuntu, install python3-tk.") from exc
 
 import cv2
 import mss

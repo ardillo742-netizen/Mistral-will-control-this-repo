@@ -4,6 +4,12 @@ A small Python app that records the entire screen and saves an MP4 when you clic
 
 ## Setup
 
+Tkinter must be installed as a system package. On Debian/Ubuntu:
+
+```sh
+sudo apt install python3-tk
+```
+
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
