@@ -1,0 +1,5 @@
+{
+  "item.healing_charm.healing_charm": "Healing Charm",
+  "message.healing_charm.healed": "The Healing Charm restores 2 hearts.",
+  "message.healing_charm.cooldown": "The Healing Charm is still cooling down."
+}
