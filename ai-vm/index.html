@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI VM</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>AI VM</h1>
+    <p class="note">Browser VM/workspace with a virtual filesystem and real BYOK AI calls.</p>
+    <div class="badge-row">
+      <span id="endpoint-badge" class="badge">Not configured</span>
+      <span id="connection-status">Add an endpoint before AI chat.</span>
+    </div>
+
+    <section>
+      <h2>BYOK endpoint</h2>
+      <label>API key <input id="api-key" type="password" autocomplete="off"></label>
+      <label>Base URL <input id="base-url" type="url" placeholder="https://provider.example/v1"></label>
+      <label>Model <input id="model" type="text" placeholder="model-name"></label>
+      <div class="button-row">
+        <button id="test-endpoint" type="button">Test endpoint</button>
+        <button id="clear-key" type="button">Clear key</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>VM terminal</h2>
+      <form id="vm-form">
+        <label for="vm-input">Command</label>
+        <input id="vm-input" type="text" placeholder="Type help">
+        <div class="button-row"><button type="submit">Run command</button></div>
+      </form>
+    </section>
+
+    <section>
+      <h2>AI chat</h2>
+      <form id="ai-form">
+        <label for="ai-input">Message</label>
+        <textarea id="ai-input" rows="3" placeholder="Ask the AI"></textarea>
+        <div class="button-row"><button type="submit">Send to AI</button></div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Plain-text log</h2>
+      <pre id="log" aria-live="polite"></pre>
+      <div class="button-row">
+        <button id="export-log" type="button">Export .txt</button>
+        <button id="clear-log" type="button">Clear log</button>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
