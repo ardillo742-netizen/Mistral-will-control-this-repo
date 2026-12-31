@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local BYOK Chat</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>Local BYOK Chat</h1>
+    <p class="note">Device-only settings. Direct browser calls to your endpoint. No fake replies.</p>
+    <div class="badge-row">
+      <span id="endpoint-badge" class="badge">Not configured</span>
+      <span id="connection-status">Add an endpoint before starting.</span>
+    </div>
+
+    <section>
+      <h2>Primary endpoint</h2>
+      <label>API key <input id="primary-key" type="password" autocomplete="off"></label>
+      <label>Base URL <input id="primary-base-url" type="url" placeholder="https://provider.example/v1"></label>
+      <label>Model <input id="primary-model" type="text" placeholder="model-name"></label>
+      <div class="button-row">
+        <button id="test-primary" type="button">Test primary</button>
+        <button id="clear-primary" type="button">Clear primary key</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Fallback endpoint</h2>
+      <label class="inline"><input id="fallback-enabled" type="checkbox"> Enable fallback</label>
+      <label class="inline"><input id="fallback-reuse" type="checkbox"> Reuse primary key</label>
+      <label>API key <input id="fallback-key" type="password" autocomplete="off"></label>
+      <label>Base URL <input id="fallback-base-url" type="url" placeholder="https://fallback.example/v1"></label>
+      <label>Model <input id="fallback-model" type="text" placeholder="model-name"></label>
+      <div class="button-row">
+        <button id="test-fallback" type="button">Test fallback</button>
+        <button id="clear-fallback" type="button">Clear fallback key</button>
+      </div>
+      <label class="inline"><input id="pin-fallback" type="checkbox"> Pin fallback</label>
+    </section>
+
+    <section>
+      <h2>Media and audio</h2>
+      <div class="button-row">
+        <button id="camera-start" type="button">Start camera</button>
+        <button id="camera-stop" type="button">Stop camera</button>
+        <button id="camera-slice" type="button">Capture 3-second slice</button>
+      </div>
+      <p id="camera-status">Camera: stopped</p>
+      <p id="mic-status">Microphone: not requested</p>
+      <label class="inline"><input id="tts-mute" type="checkbox"> Mute TTS</label>
+      <label>Voice <select id="tts-voice"></select></label>
+      <label>Rate <input id="tts-rate" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+    </section>
+
+    <section>
+      <h2>Tutorial cards</h2>
+      <div id="tutorial-list"></div>
+      <form id="tutorial-form">
+        <label>Title <input id="tutorial-title" type="text"></label>
+        <label>Tags <input id="tutorial-tags" type="text" placeholder="mining, safety"></label>
+        <label>Steps <textarea id="tutorial-steps" rows="4" placeholder="One step per line"></textarea></label>
+        <div class="button-row">
+          <button type="submit">Save card</button>
+          <button id="tutorial-export" type="button">Export .txt</button>
+          <button id="tutorial-import" type="button">Import .txt</button>
+          <input id="tutorial-file" type="file" accept=".txt" hidden>
+        </div>
+      </form>
+      <div class="button-row">
+        <button id="tutorial-lookup" type="button">Lookup tutorial for current message</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Plain-text log</h2>
+      <pre id="log" aria-live="polite"></pre>
+      <form id="chat-form">
+        <label for="chat-input">Message</label>
+        <textarea id="chat-input" rows="3" placeholder="Type a message"></textarea>
+        <div class="button-row">
+          <button type="submit">Start / Send</button>
+          <button id="export-log" type="button">Export .txt</button>
+          <button id="clear-log" type="button">Clear log</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="tts.js"></script>
+  <script src="media.js"></script>
+  <script src="tutorials.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
