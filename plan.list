@@ -1,0 +1,9 @@
+{\rtf1\ansi\deff0
+{\fonttbl{\f0 Arial;}}
+\fs24
+{\b Plan: PR #3 and PR #4 real-device validation}\par
+1. PR #3: install Tkinter; run the recorder; verify Stop saves an MP4 in Videos.\par
+2. PR #4: run ai-app on localhost; configure BYOK; allow camera and microphone; test slices, TTS, and tutorials.\par
+3. Re-check CI after updates.\par
+4. Optional: native Android companion for hazard proximity and Android 15 command evidence.\par
+}
